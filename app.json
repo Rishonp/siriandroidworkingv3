@@ -7,24 +7,38 @@
     "icon": "./assets/images/icon.png",
     "scheme": "rishtodo",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rishonianp.rishtodo",
+      "deploymentTarget": "16.0",
+      "backgroundModes": ["background-processing"],
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "UIBackgroundModes": ["background-processing"],
+        "NSUserActivityTypes": ["AddTaskIntent"],
+        "NSSupportsLiveActivities": false,
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "com.rishonianp.rishtodo",
+            "CFBundleURLSchemes": ["rishtodo"],
+            "CFBundleURLIconFile": ""
+          }
+        ],
+        "LSApplicationQueriesSchemes": ["rishtodo"]
+      }
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true
-    },
-    "web": {
-      "bundler": "metro",
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "package": "com.rishonianp.rishtodo"
     },
     "plugins": [
-      "expo-router",
       [
         "expo-splash-screen",
         {
@@ -34,9 +48,6 @@
           "backgroundColor": "#ffffff"
         }
       ]
-    ],
-    "experiments": {
-      "typedRoutes": true
-    }
+    ]
   }
 }

@@ -1,20 +1,29 @@
-import { StyleSheet, Text, type TextProps } from 'react-native';
+import { StyleSheet, Text, TextProps } from 'react-native';
 
 import { useThemeColor } from '@/hooks/useThemeColor';
 
-export type ThemedTextProps = TextProps & {
-  lightColor?: string;
-  darkColor?: string;
-  type?: 'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link';
-};
+/**
+ * @typedef {Object} ThemedTextProps
+ * @property {object} [style]
+ * @property {string} [lightColor]
+ * @property {string} [darkColor]
+ * @property {'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link'} [type]
+ */
 
+/**
+ * @param {object} props
+ * @param {object} [props.style]
+ * @param {string} [props.lightColor]
+ * @param {string} [props.darkColor]
+ * @param {'default' | 'title' | 'defaultSemiBold' | 'subtitle' | 'link'} [props.type]
+ */
 export function ThemedText({
   style,
   lightColor,
   darkColor,
   type = 'default',
   ...rest
-}: ThemedTextProps) {
+}) {
   const color = useThemeColor({ light: lightColor, dark: darkColor }, 'text');
 
   return (
