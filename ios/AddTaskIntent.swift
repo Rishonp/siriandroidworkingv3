@@ -2,6 +2,14 @@
 //  AddTaskIntent.swift
 //  rishtodo
 //
+//  Created by kshitij  pandey on 15/08/25.
+//
+
+
+//
+//  AddTaskIntent.swift
+//  rishtodo
+//
 //  Created by kshitij  pandey on 12/08/25.
 //
 
@@ -31,18 +39,35 @@ import UIKit
 
 @available(iOS 16.0, *)
 struct AddTaskIntent: AppIntent {
-    static var title: LocalizedStringResource = "Add Task to Rishtodo APP"
-    static var description = IntentDescription("Add a task to your Rishtodo app.")
+    static var title: LocalizedStringResource = "Add Task to Rishtodo"
+    static var description = IntentDescription("Add a task to your Rishtodo ")
+      static var suggestedInvocationPhrase = "Add a task to Rishtodo"
     
   // This is required for App Intents to work properly
       static var openAppWhenRun: Bool = true
   
-  static var parameterSummary: some ParameterSummary {
-          Summary("Add task \(\.$taskDescription)")  // Use \.$taskDescription instead of \.taskDescription
-      }
+static var parameterSummary: some ParameterSummary {
+    Summary {
+        \.$taskDescription
+        \.$dueDate
+        \.$forWho
+        \.$addToCal
+    }
+}
+
+
   
   @Parameter(title: "Task Description")
     var taskDescription: String
+
+  @Parameter(title: "Due Date")
+   var dueDate: Date?
+
+@Parameter(title: "For Whom")
+var forWho: String?
+
+  @Parameter(title: "Add to Calendar?", default: false)
+  var addToCal: Bool?
     
     func perform() async throws -> some IntentResult  & ProvidesDialog {
         NSLog("🎤🎤🎤 SIRI INTENT STARTED 🎤🎤🎤")
@@ -56,13 +81,32 @@ struct AddTaskIntent: AppIntent {
             NSLog("❌ Empty task description")
             throw $taskDescription.needsValueError("Please provide a task description.")
         }
+
+        let trimmedForWho = forWho?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let forWhoValue = trimmedForWho, !forWhoValue.isEmpty else {
+            NSLog("❌ Empty forWho")
+            throw $forWho.needsValueError("Please specify for whom the task is. Say Self if it's for you.")
+        }
+
+        guard let dueDateValue = dueDate else {
+            NSLog("❌ Missing due date")
+            throw $dueDate.needsValueError("Please specify when this task is due.")
+        }
+
+  let whoLower = forWhoValue.lowercased()
+    var addToCalValue = false
+    if whoLower == "self" || whoLower == "myself" || whoLower == "me" {
+        addToCalValue = addToCal ?? false
+    }
+
+
         
-      let deepLinkURL = createDeepLink(task: trimmedDescription)
+      let deepLinkURL = createDeepLink(task: trimmedDescription , dueDate: dueDateValue, forWho: forWhoValue , addToCal: addToCalValue)
       NSLog("deepLinkURL '\(deepLinkURL)'")
 
-      //Check if the app can handle this URL
-      let canOpen =  UIApplication.shared.canOpenURL(deepLinkURL)
-      NSLog("📱 Can open URL: \(canOpen)")
+      // //Check if the app can handle this URL
+      // let canOpen =  await UIApplication.shared.canOpenURL(deepLinkURL)
+      // NSLog("📱 Can open URL: \(canOpen)")
 
       
       
@@ -71,116 +115,21 @@ struct AddTaskIntent: AppIntent {
       NSLog("ok dokie ")
       return .result(dialog: "Task '\(trimmedDescription)' has been added to RishTodo")
       
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-      
-//      // Create URL with proper encoding
-//        guard let encodedDescription = trimmedDescription.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-//            NSLog("❌ Failed to encode description")
-//            throw $taskDescription.needsValueError("Invalid characters in task description.")
-//        }
-//        
-//        let urlString = "rishtodo://addtask?description=\(encodedDescription)"
-//        NSLog("🔗 Created URL: \(urlString)")
-//        
-//        guard let url = URL(string: urlString) else {
-//            NSLog("❌ Failed to create URL object")
-//            throw $taskDescription.needsValueError("Failed to create valid URL.")
-//        }
-//        
-//        //Check if the app can handle this URL
-//        let canOpen =  UIApplication.shared.canOpenURL(url)
-//        NSLog("📱 Can open URL: \(canOpen)")
-//      
-//      
-//      await MainActor.run {
-//                      UIApplication.shared.open(url)
-//                  }
-//      
-//      
-//      return .result(
-//                  dialog: IntentDialog("I've added '\(taskName)' to your RishTodo list, due \(dueDateString)")
-//              ) {
-//                  TaskSnippetView(taskName: taskName, dueDate: dueDateString)
-//              }
-      
-      
-// my code
-//      await UIApplication.shared.open(URL(string: "rishtodo://addtask?description=hehehaha")!)
-  //           return .result(dialog: "Opening the URL")
-      
-      
-      // Return a result that includes opening the app
-    //      return .result(value: "Added '\(trimmedDescription)' to Rishtodo!")
-      
-      
-      
-      
-//          return .result(
-//              value: "Added '\(trimmedDescription)' to Rishtodo!",
-//              opensIntent: url
-//          )
-      
-      
-        // Check if the app can handle this URL
-//        let canOpen =  UIApplication.shared.canOpenURL(url)
-//        NSLog("📱 Can open URL: \(canOpen)")
-//        
-//        if !canOpen {
-//            NSLog("❌ iOS reports app cannot handle URL scheme")
-//            throw $taskDescription.needsValueError("Rishtodo app is not properly installed or configured.")
-//        }
-//        
-//        // Attempt to open the app
-//        NSLog("🚀 Attempting to open app...")
-//        
-//      // In your intent, also log what canOpenURL returns for a simple test
-//      let testUrl = URL(string: "rishtodo://test")!
-//      let canOpenTest =  UIApplication.shared.canOpenURL(testUrl)
-//      NSLog("🧪 Can open test URL: \(canOpenTest)")
-//      
-//      
-//        let openOptions: [UIApplication.OpenExternalURLOptionsKey: Any] = [
-//            .universalLinksOnly: false
-//        ]
-//        
-//        let opened = await UIApplication.shared.open(url, options: openOptions)
-//        NSLog("📱 Open result: \(opened)")
-//        
-//        if opened {
-//            NSLog("✅ Successfully opened app!")
-//            return .result(value: "Added '\(trimmedDescription)' to Rishtodo!")
-//        } else {
-//            NSLog("❌ Failed to open app despite canOpenURL returning true")
-//            throw $taskDescription.needsValueError("Unable to open Rishtodo app. Please make sure it's running.")
-//        }
     }
   
-  
-  
-  private func createDeepLink(task: String) -> URL {
+
+
+  private func createDeepLink(task: String , dueDate: Date , forWho: String , addToCal: Bool) -> URL {
       var components = URLComponents()
       components.scheme = "rishtodo"
       components.host = "addtask"
       
       var queryItems: [URLQueryItem] = []
       queryItems.append(URLQueryItem(name: "task", value: task))
-      
-//      if let dueDate = dueDate {
-//          let formatter = ISO8601DateFormatter()
-//          queryItems.append(URLQueryItem(name: "dueDate", value: formatter.string(from: dueDate)))
-//      }
-//      
+    let formatter = ISO8601DateFormatter()
+    queryItems.append(URLQueryItem(name: "dueDate", value: formatter.string(from: dueDate)))
+    queryItems.append(URLQueryItem(name: "forWho", value: forWho))
+    queryItems.append(URLQueryItem(name: "addToCal", value: addToCal ? "true" : "false"))
       components.queryItems = queryItems
       
       return components.url ?? URL(string: "rishtodo://addtask")!

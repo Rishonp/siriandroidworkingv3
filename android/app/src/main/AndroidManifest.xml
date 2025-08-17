@@ -13,19 +13,56 @@
   </queries>
   <application android:name=".MainApplication" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:allowBackup="true" android:theme="@style/AppTheme" android:supportsRtl="true">
     <meta-data android:name="expo.modules.updates.ENABLED" android:value="false"/>
+    <meta-data android:name="expo.modules.updates.EXPO_RUNTIME_VERSION" android:value="@string/expo_runtime_version"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"/>
     <meta-data android:name="expo.modules.updates.EXPO_UPDATES_LAUNCH_WAIT_MS" android:value="0"/>
-    <activity android:name=".MainActivity" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:theme="@style/Theme.App.SplashScreen" android:exported="true" android:screenOrientation="portrait">
+    
+    <activity 
+      android:name=".MainActivity" 
+      android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode" 
+      android:launchMode="singleTask" 
+      android:windowSoftInputMode="adjustResize" 
+      android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" 
+      android:exported="true" 
+      android:screenOrientation="portrait">
+      
+      <!-- Normal app launch -->
       <intent-filter>
-        <action android:name="android.intent.action.MAIN"/>
-        <category android:name="android.intent.category.LAUNCHER"/>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      
+      <!-- Deep link handling -->
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="rishtodo" android:host="addtask" />
+      </intent-filter>
+
+      <!-- Development client support -->
       <intent-filter>
-        <action android:name="android.intent.action.VIEW"/>
-        <category android:name="android.intent.category.DEFAULT"/>
-        <category android:name="android.intent.category.BROWSABLE"/>
-        <data android:scheme="rishtodo"/>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="rishtodo" android:host="expo-development-client" />
       </intent-filter>
+
+      <!-- Google Assistant Actions -->
+      <intent-filter>
+        <action android:name="com.google.android.gms.actions.FULFILL_ACTION" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      
+   <!-- Google Assistant Actions metadata -->
+      <meta-data android:name="com.google.android.gms.actions"
+                 android:resource="@xml/actions" />
+
     </activity>
+
+        
+    <!-- <meta-data android:name="com.google.android.actions.APP_ACTIONS"    android:resource="@xml/actions" /> -->
+    
+<activity android:name="com.facebook.react.devsupport.DevSettingsActivity" android:exported="false" />
   </application>
 </manifest>

@@ -1,6 +1,6 @@
 // apiService.js
 import axios from 'axios';
-import config from './ios/config';
+import config from './config';
 
 // Create axios instance with base configuration
 const apiClient = axios.create({

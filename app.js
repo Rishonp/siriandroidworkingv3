@@ -1,12 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Linking from 'expo-linking';
-////import * as SecureStore from 'expo-secure-store';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   AppRegistry,
+  DeviceEventEmitter,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,97 +15,413 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
+import GoogleAssistantHandler from './android/app/src/services/GoogleAssistantHandler';
+
 import { apiService } from './apiService';
+
+
 
 const STORAGE_KEY = 'rishtodo_tasks';
 
-export default function App() {
+function App() {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastIntentReceived, setLastIntentReceived] = useState(null);
   const [stats, setStats] = useState({ total: 0, completed: 0, pending: 0 });
+  const [isAppReady, setIsAppReady] = useState(false);
+  
+  const initializationRef = useRef(false);
 
-
-
-// In your component, use AsyncStorage.getItem and AsyncStorage.setItem
-// Updated loadTasks with better error handling
-const loadTasks = useCallback(async () => {
-  try {
-    //console.log('📖 Loading tasks from storage...');
-    
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
-    //console.log('📦 Raw stored data:', stored ? 'Found data' : 'No data');
-    
-    if (stored) {
-      const parsedTasks = JSON.parse(stored).map(task => {
-        try {
-          return {
-            ...task,
-            dueDate: new Date(task.dueDate),
-            addedAt: new Date(task.addedAt)
-          };
-        } catch (dateError) {
-          console.error('⚠️ Error parsing dates for task:', task.id, dateError);
-          // Return task with default dates if parsing fails
-          return {
-            ...task,
-            dueDate: new Date(),
-            addedAt: new Date()
-          };
-        }
-      });
-      
-      //console.log('📊 Loaded tasks count:', parsedTasks.length);
-      setTasks(parsedTasks);
-      updateStats(parsedTasks);
-    } else {
-      //console.log('📭 No stored tasks found, starting fresh');
-      setTasks([]);
-      updateStats([]);
-    }
-  } catch (error) {
-    console.error('💥 Error loading tasks:', error);
-    Alert.alert('Loading Error', 'Failed to load tasks. Starting fresh.');
-    
-    // Set empty state on error
-    setTasks([]);
-    updateStats([]);
-  } finally {
-    setLoading(false);
-  }
-}, [updateStats]);
-
-// Updated saveTasks with better error handling
-const saveTasks = useCallback(async (tasksToSave) => {
-  try {
-    console.log('💾 Saving tasks to storage, count:', tasksToSave.length);
-    
-    // Validate tasks array
-    if (!Array.isArray(tasksToSave)) {
-      throw new Error('Tasks must be an array');
-    }
-    
-    // Serialize with error handling
-    const serialized = JSON.stringify(tasksToSave, (key, value) => {
-      // Handle Date objects
-      if (value instanceof Date) {
-        return value.toISOString();
+  // Minimal initial render - show loading immediately
+  useEffect(() => {
+    // Quick synchronous setup only
+    setIsAppReady(true);
+    // Defer heavy operations to next tick
+    const initTimer = setTimeout(() => {
+      if (!initializationRef.current) {
+        initializationRef.current = true;
+        initializeApp();
       }
-      return value;
+    }, 50); // Small delay to allow UI to render
+
+    
+     // Listen for Google Assistant events from native
+    const subscription = DeviceEventEmitter.addListener('GoogleAssistantAction', (event) => {
+      console.log('🎤 Received GoogleAssistantAction event:', event);
+      if (event?.itemName) {
+        GoogleAssistantHandler.callFastAPI(event.itemName);
+        // Optionally add to local state/UI
+        // addTaskQuick(event.itemName);
+        Alert.alert('🎤 Google Assistant', `Task "${event.itemName}" added!`);
+      }
     });
     
-    await AsyncStorage.setItem(STORAGE_KEY, serialized);
-    console.log('✅ Tasks saved successfully');
     
-  } catch (error) {
-    console.error('💥 Error saving tasks:', error);
-    Alert.alert('Storage Error', `Failed to save tasks: ${error.message}`);
-    throw error; // Re-throw to handle in calling function
-  }
-}, []);
+    return () => {
+      clearTimeout(initTimer);
+      subscription.remove();
+    };
+  }, []);
 
-  // Update statistics
+  // Separate initialization function
+  const initializeApp = useCallback(async () => {
+    try {
+      console.log('🚀 Starting app initialization');
+      
+      // 1. Setup error handling (fast)
+      setupErrorHandling();
+      
+      // 2. Setup deep linking (fast)
+      setupDeepLinking();
+      
+      // 3. Load tasks (potentially slow - make it non-blocking)
+      loadTasksAsync();
+      
+    } catch (error) {
+      console.error('💥 App initialization error:', error);
+      setLoading(false); // Still show the app even if init fails
+    }
+  }, []);
+
+  // Non-blocking task loading
+  const loadTasksAsync = useCallback(async () => {
+    try {
+      console.log('📖 Loading tasks async...');
+      
+      const stored = await AsyncStorage.getItem(STORAGE_KEY);
+      
+      if (stored) {
+        const parsedTasks = JSON.parse(stored).map(task => {
+          try {
+            return {
+              ...task,
+              dueDate: new Date(task.dueDate),
+              addedAt: new Date(task.addedAt)
+            };
+          } catch (dateError) {
+            console.error('⚠️ Date parsing error for task:', task.id);
+            return {
+              ...task,
+              dueDate: new Date(),
+              addedAt: new Date()
+            };
+          }
+        });
+        
+        setTasks(parsedTasks);
+        updateStats(parsedTasks);
+      }
+    } catch (error) {
+      console.error('💥 Error loading tasks:', error);
+      // Don't show alert on startup - just log and continue
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Simplified error handling setup
+  const setupErrorHandling = useCallback(() => {
+    try {
+      if (global.ErrorUtils?.setGlobalHandler) {
+        const originalHandler = global.ErrorUtils.setGlobalHandler;
+        global.ErrorUtils.setGlobalHandler((error, isFatal) => {
+          console.error('🚨 Global error:', error.message);
+          if (originalHandler) originalHandler(error, isFatal);
+        });
+      }
+    } catch (error) {
+      console.error('Error setting up error handling:', error);
+    }
+  }, []);
+
+  // Separate deep linking setup
+  const setupDeepLinking = useCallback(() => {
+    try {
+      console.log('🔗 Setting up deep linking');
+      
+      // Handle incoming URLs
+      const subscription = Linking.addEventListener('url', (event) => {
+        console.log('📱 App received URL event:', event);
+        if (event?.url) {
+          if (Platform.OS === 'ios') {
+            handleDeepLink_ios(event.url);
+          } else if (Platform.OS === 'android') {
+            handleDeepLink_android(event.url);
+          }
+        }
+      });
+
+      // Check initial URL (non-blocking)
+      Linking.getInitialURL()
+        .then((url) => {
+          if (url) {
+            console.log('🎯 App opened with initial URL:', url);
+            // Small delay to ensure app is ready
+            setTimeout(() => {
+              if (Platform.OS === 'ios') {
+                handleDeepLink_ios(url);
+              } else if (Platform.OS === 'android') {
+                handleDeepLink_android(url);
+              }
+            }, 100);
+          } else {
+            console.log('📱 App opened without URL (normal launch)');
+          }
+        })
+        .catch((error) => {
+          console.error('❌ Error getting initial URL:', error);
+        });
+
+      // Return cleanup function
+      return () => {
+        subscription?.remove();
+      };
+    } catch (error) {
+      console.error('Error setting up deep linking:', error);
+      return () => {}; // Return empty cleanup function
+    }
+  }, []);
+
+  // iOS Deep link handler
+  const handleDeepLink_ios = useCallback(async (url) => {
+    try {
+      console.log('🔗 iOS Deep link received:', url);
+      setLastIntentReceived(url);
+
+      if (!url || !url.includes('rishtodo://')) {
+        console.log('❌ URL does not match app scheme or is null');
+        return;
+      }
+
+      console.log('🔍 Processing iOS deep link URL:', url);
+      
+      // Handle the URL format: rishtodo://addtask?task=TaskName
+      const urlParts = url.split('?');
+      const baseUrl = urlParts[0];
+      const queryString = urlParts[1];
+      
+      console.log('📊 Base URL:', baseUrl);
+      console.log('📊 Query string:', queryString);
+      
+      if (baseUrl.includes('addtask') && queryString) {
+        // Parse query parameters manually (React Native compatible)
+        const taskDescription = parseQueryParam(queryString, 'task');
+        const dueDateString = parseQueryParam(queryString, 'dueDate');
+        
+        console.log('📝 Extracted task:', taskDescription);
+        console.log('📅 Extracted due date:', dueDateString);
+        
+        if (taskDescription && taskDescription.trim().length > 0) {
+          // Parse due date if provided
+          let dueDate = null;
+          if (dueDateString) {
+            try {
+              dueDate = new Date(dueDateString);
+              if (isNaN(dueDate.getTime())) {
+                dueDate = null; // Invalid date
+              }
+            } catch (e) {
+              console.log('⚠️ Invalid due date format, using default');
+              dueDate = null;
+            }
+          }
+          
+          // Add the task
+          console.log('➕ Adding task via iOS Siri intent...');
+          const newTask = await addTaskQuick(taskDescription, dueDate);
+          
+          if (newTask) {
+            console.log('✅ Task added successfully via iOS Siri:', newTask);
+            
+            // Show success alert
+            Alert.alert(
+              '🎤 Siri Task Added!',
+              `Task "${taskDescription}" has been added to your list${dueDate ? ` with due date ${dueDate.toDateString()}` : ''}`,
+              [{ text: 'Great!', style: 'default' }]
+            );
+          } else {
+            console.log('❌ Failed to add task');
+            Alert.alert('Error', 'Failed to add task from Siri');
+          }
+        } else {
+          console.log('❌ No task description found in URL');
+          Alert.alert('Error', 'No task description received from Siri');
+        }
+      } else {
+        console.log('❌ URL format not recognized');
+        Alert.alert('Error', 'Unrecognized Siri command format');
+      }
+    } catch (error) {
+      console.error('💥 Error processing iOS deep link:', error);
+      Alert.alert('Error', `Failed to process iOS Siri request: ${error.message}`);
+    }
+  }, []);
+
+  // Android Deep link handler
+  const handleDeepLink_android = useCallback(async (url) => {
+    try {
+      console.log('🔗 Android Deep link received:', url);
+      setLastIntentReceived(url);
+
+      if (!url || !url.includes('rishtodo://')) {
+        console.log('❌ URL does not match app scheme or is null');
+        return;
+      }
+
+      console.log('🔍 Processing Android deep link URL:', url);
+      
+      // Android-specific deep link handling can be different
+      // For now, using similar logic but with Android-specific logging
+      const urlParts = url.split('?');
+      const baseUrl = urlParts[0];
+      const queryString = urlParts[1];
+      
+      console.log('📊 Android Base URL:', baseUrl);
+      console.log('📊 Android Query string:', queryString);
+      
+      if (baseUrl.includes('addtask') && queryString) {
+        const taskDescription = parseQueryParam(queryString, 'task');
+        const dueDateString = parseQueryParam(queryString, 'dueDate');
+        
+        console.log('📝 Android Extracted task:', taskDescription);
+        console.log('📅 Android Extracted due date:', dueDateString);
+        
+        if (taskDescription && taskDescription.trim().length > 0) {
+          let dueDate = null;
+          if (dueDateString) {
+            try {
+              dueDate = new Date(dueDateString);
+              if (isNaN(dueDate.getTime())) {
+                dueDate = null;
+              }
+            } catch (e) {
+              console.log('⚠️ Android: Invalid due date format, using default');
+              dueDate = null;
+            }
+          }
+          
+          console.log('➕ Adding task via Android intent...');
+          const newTask = await addTaskQuick(taskDescription, dueDate);
+          
+          if (newTask) {
+            console.log('✅ Task added successfully via Android:', newTask);
+            
+            Alert.alert(
+              '🤖 Android Task Added!',
+              `Task "${taskDescription}" has been added to your list${dueDate ? ` with due date ${dueDate.toDateString()}` : ''}`,
+              [{ text: 'Great!', style: 'default' }]
+            );
+          } else {
+            console.log('❌ Failed to add Android task');
+            Alert.alert('Error', 'Failed to add task from Android intent');
+          }
+        } else {
+          console.log('❌ No task description found in Android URL');
+          Alert.alert('Error', 'No task description received from Android intent');
+        }
+      } else {
+        console.log('❌ Android URL format not recognized');
+        Alert.alert('Error', 'Unrecognized Android intent format');
+      }
+    } catch (error) {
+      console.error('💥 Error processing Android deep link:', error);
+      Alert.alert('Error', `Failed to process Android intent: ${error.message}`);
+    }
+  }, []);
+
+  // Combined deep link handler that routes to platform-specific handlers
+  const handleDeepLinkSafe = useCallback(async (url) => {
+    try {
+      if (!url?.includes('rishtodo://')) return;
+      
+      console.log('🔗 Deep link received, routing to platform handler...');
+      
+      if (Platform.OS === 'ios') {
+        await handleDeepLink_ios(url);
+      } else if (Platform.OS === 'android') {
+        await handleDeepLink_android(url);
+      } else {
+        console.log('⚠️ Unsupported platform:', Platform.OS);
+      }
+    } catch (error) {
+      console.error('💥 Deep link routing error:', error);
+    }
+  }, [handleDeepLink_ios, handleDeepLink_android]);
+
+  // Quick task addition (optimized)
+  const addTaskQuick = useCallback(async (description, dueDate = null) => {
+    try {
+      if (!description?.trim()) return null;
+
+      const trimmedDescription = description.trim();
+      const taskDueDate = (dueDate instanceof Date && !isNaN(dueDate.getTime())) 
+        ? dueDate 
+        : new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+      const newTask = {
+        id: `task_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        description: trimmedDescription,
+        dueDate: taskDueDate,
+        completed: false,
+        addedAt: new Date(),
+        source: 'intent',
+        synced: false
+      };
+
+      const updatedTasks = [newTask, ...tasks];
+      setTasks(updatedTasks);
+      updateStats(updatedTasks);
+      
+      // Save to storage (non-blocking)
+      saveTasksQuick(updatedTasks);
+      
+      // Try API in background (don't wait)
+      apiService.addTask(trimmedDescription, taskDueDate)
+        .then((result) => {
+          if (result.success) {
+            console.log('✅ Task synced to API');
+          }
+        })
+        .catch((error) => {
+          console.log('⚠️ API sync failed (continuing locally)');
+        });
+      
+      return newTask;
+    } catch (error) {
+      console.error('💥 Error adding task:', error);
+      return null;
+    }
+  }, [tasks]);
+
+  // Quick save without blocking
+  const saveTasksQuick = useCallback(async (tasksToSave) => {
+    try {
+      if (!Array.isArray(tasksToSave)) return;
+      
+      const serialized = JSON.stringify(tasksToSave, (key, value) => {
+        return value instanceof Date ? value.toISOString() : value;
+      });
+      
+      AsyncStorage.setItem(STORAGE_KEY, serialized);
+    } catch (error) {
+      console.error('💥 Error saving tasks:', error);
+    }
+  }, []);
+
+  // Original functions (keep for compatibility)
+  const saveTasks = useCallback(async (tasksToSave) => {
+    try {
+      const serialized = JSON.stringify(tasksToSave, (key, value) => {
+        return value instanceof Date ? value.toISOString() : value;
+      });
+      await AsyncStorage.setItem(STORAGE_KEY, serialized);
+    } catch (error) {
+      console.error('💥 Error saving tasks:', error);
+      throw error;
+    }
+  }, []);
+
   const updateStats = useCallback((taskList) => {
     const total = taskList.length;
     const completed = taskList.filter(t => t.completed).length;
@@ -112,286 +429,64 @@ const saveTasks = useCallback(async (tasksToSave) => {
     setStats({ total, completed, pending });
   }, []);
 
-  // Add a new task
- // Updated addTask function with better error handling
-// Replace your existing addTask function with this version
-const addTask = useCallback(async (description, dueDate = null) => {
-  try {
-    console.log('📝 addTask called with:', { description, dueDate });
-    
-    if (!description || description.trim().length === 0) {
-      console.log('❌ Empty task description provided');
-      Alert.alert('Error', 'Task description cannot be empty');
-      return null;
-    }
-
-    const trimmedDescription = description.trim();
-    console.log('✂️ Trimmed description:', trimmedDescription);
-
-    // Validate and set due date
-    let taskDueDate;
-    if (dueDate && dueDate instanceof Date && !isNaN(dueDate.getTime())) {
-      taskDueDate = dueDate;
-    } else {
-      // Default to tomorrow
-      taskDueDate = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    }
-    console.log('AAAAAAAAAAAAA');
-    console.log('📅 Task due date set to:', taskDueDate);
-
-    // Try to add task to API first
-    console.log('🌐 Attempting to add task to API...');
-    const apiResult = await apiService.addTask(trimmedDescription, taskDueDate);
-    
-    if (apiResult.success) {
-      console.log('✅ Task added to API successfully:', apiResult.data);
-    } else {
-      console.warn('⚠️ API add failed, continuing with local storage:', apiResult.error);
-      // Continue with local storage even if API fails
-    }
-
-    // Create local task object
-    const newTask = {
-      id: `task_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      description: trimmedDescription,
-      dueDate: taskDueDate,
-      completed: false,
-      addedAt: new Date(),
-      source: 'intent', // Track if added via Siri
-      apiId: apiResult.success ? apiResult.data?.id : null, // Store API ID if available
-      synced: apiResult.success // Track sync status
-    };
-
-    console.log('🆕 New task object created:', newTask);
-
-    const updatedTasks = [newTask, ...tasks];
-    console.log('📊 Updated tasks array length:', updatedTasks.length);
-    
-    // Update local state
-    setTasks(updatedTasks);
-    updateStats(updatedTasks);
-    
-    // Save to local storage
-    await saveTasks(updatedTasks);
-    
-    console.log('✅ Task added and saved successfully:', newTask.id);
-    
-    // Show appropriate success message
-    if (apiResult.success) {
-      console.log('🌐 Task synced with server');
-    } else {
-      console.log('💾 Task saved locally (API unavailable)');
-    }
-    
-    return newTask;
-    
-  } catch (error) {
-    console.error('💥 Error in addTask:', error);
-    Alert.alert('Error', `Failed to add task: ${error.message}`);
-    return null;
-  }
-}, [tasks, saveTasks, updateStats]);
-  // Toggle task completion
   const toggleTask = useCallback(async (taskId) => {
     const updatedTasks = tasks.map(task =>
       task.id === taskId ? { ...task, completed: !task.completed } : task
     );
     setTasks(updatedTasks);
     updateStats(updatedTasks);
-    await saveTasks(updatedTasks);
-  }, [tasks, saveTasks, updateStats]);
+    saveTasksQuick(updatedTasks);
+  }, [tasks, updateStats, saveTasksQuick]);
 
-  // Delete task
   const deleteTask = useCallback(async (taskId) => {
     const updatedTasks = tasks.filter(task => task.id !== taskId);
     setTasks(updatedTasks);
     updateStats(updatedTasks);
-    await saveTasks(updatedTasks);
-  }, [tasks, saveTasks, updateStats]);
+    saveTasksQuick(updatedTasks);
+  }, [tasks, updateStats, saveTasksQuick]);
 
-  
-// Replace your handleDeepLink function with this version that doesn't use URLSearchParams
-const handleDeepLink = useCallback(async (url) => {
-  console.log('🔗 Deep link received:', url);
-  setLastIntentReceived(url);
-
-  if (!url || !url.includes('rishtodo://')) {
-    console.log('❌ URL does not match app scheme or is null');
-    return;
-  }
-
-  try {
-    console.log('🔍 Processing deep link URL:', url);
-    
-    // Handle the URL format: rishtodo://addtask?task=TaskName
-    const urlParts = url.split('?');
-    const baseUrl = urlParts[0];
-    const queryString = urlParts[1];
-    
-    console.log('📊 Base URL:', baseUrl);
-    console.log('📊 Query string:', queryString);
-    
-    if (baseUrl.includes('addtask') && queryString) {
-      // Parse query parameters manually (React Native compatible)
-      const taskDescription = parseQueryParam(queryString, 'task');
-      const dueDateString = parseQueryParam(queryString, 'dueDate');
-      
-      console.log('📝 Extracted task:', taskDescription);
-      console.log('📅 Extracted due date:', dueDateString);
-      
-      if (taskDescription && taskDescription.trim().length > 0) {
-        // Parse due date if provided
-        let dueDate = null;
-        if (dueDateString) {
-          try {
-            dueDate = new Date(dueDateString);
-            if (isNaN(dueDate.getTime())) {
-              dueDate = null; // Invalid date
-            }
-          } catch (e) {
-            console.log('⚠️ Invalid due date format, using default');
-            dueDate = null;
-          }
+  const parseQueryParam = (queryString, paramName) => {
+    try {
+      const params = queryString.split('&');
+      for (const param of params) {
+        const [key, value] = param.split('=');
+        if (key === paramName && value) {
+          return decodeURIComponent(value);
         }
-        
-        // Add the task
-        console.log('➕ Adding task via Siri intent...');
-        const newTask = await addTask(taskDescription, dueDate);
-        
-        if (newTask) {
-          console.log('✅ Task added successfully via Siri:', newTask);
-          
-          // Show success alert
-          Alert.alert(
-            '🎤 Siri Task Added!',
-            `Task "${taskDescription}" has been added to your list${dueDate ? ` with due date ${dueDate.toDateString()}` : ''}`,
-            [{ text: 'Great!', style: 'default' }]
-          );
-        } else {
-          console.log('❌ Failed to add task');
-          Alert.alert('Error', 'Failed to add task from Siri');
-        }
-      } else {
-        console.log('❌ No task description found in URL');
-        Alert.alert('Error', 'No task description received from Siri');
       }
-    } else {
-      console.log('❌ URL format not recognized');
-      Alert.alert('Error', 'Unrecognized Siri command format');
+      return null;
+    } catch (error) {
+      return null;
     }
-  } catch (error) {
-    console.error('💥 Error processing deep link:', error);
-    Alert.alert('Error', `Failed to process Siri request: ${error.message}`);
-  }
-}, [addTask]);
+  };
 
-
-// Add this helper function to manually parse query parameters
-const parseQueryParam = (queryString, paramName) => {
-  if (!queryString) return null;
-  
-  try {
-    // Split by & to get individual parameters
-    const params = queryString.split('&');
-    
-    for (const param of params) {
-      const [key, value] = param.split('=');
-      if (key === paramName && value) {
-        // Decode URL-encoded value
-        return decodeURIComponent(value);
-      }
-    }
-    
-    return null;
-  } catch (error) {
-    console.error('Error parsing query param:', error);
-    return null;
-  }
-};
-
-  // Refresh handler
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadTasks();
+    await loadTasksAsync();
     setRefreshing(false);
-  }, [loadTasks]);
+  }, [loadTasksAsync]);
 
-  // Setup deep link handling
-// Also update your useEffect to add better error handling
-useEffect(() => {
-  //console.log('🚀 App initialized - Setting up Intent handling');
-  const originalHandler = global.ErrorUtils?.setGlobalHandler;
-
-if (originalHandler) {
-    global.ErrorUtils.setGlobalHandler((error, isFatal) => {
-      console.error('🚨 Global error caught:', error);
-      console.error('🚨 Is fatal:', isFatal);
-      
-      // Log error details
-      if (error?.stack) {
-        console.error('🚨 Error stack:', error.stack);
-      }
-      
-      // Call original handler
-      if (originalHandler) {
-        originalHandler(error, isFatal);
-      }
-    });
+  // Show minimal loading screen initially
+  if (!isAppReady) {
+    return (
+      <View style={[styles.container, styles.center, { backgroundColor: '#6366f1' }]}>
+        <Text style={[styles.title, { color: 'white' }]}>Rishtodo 📝</Text>
+      </View>
+    );
   }
 
-const handleUnhandledRejection = (event) => {
-    console.error('🚨 Unhandled promise rejection:', event.reason);
-  };
-
-   // Add promise rejection handler if available
-  if (global.addEventListener) {
-    global.addEventListener('unhandledrejection', handleUnhandledRejection);
-  }
-
-  // Load existing tasks
-  loadTasks();
-
-  // Handle incoming deep links when app is running
-  const subscription = Linking.addEventListener('url', (event) => {
-    console.log('📱 App received URL event:', event);
-    if (event && event.url) {
-      handleDeepLink(event.url);
-    } else {
-      console.log('⚠️ Received URL event but no URL provided');
-    }
-  });
-
-  // Check if app was opened via deep link (cold start)
-  Linking.getInitialURL()
-    .then((url) => {
-      if (url) {
-        // Add a small delay to ensure app is fully loaded
-        setTimeout(() => {
-        console.log('🎯 App opened with initial URL:', url);
-          handleDeepLink(url);
-        }, 500);
-      } else {
-        //console.log('📱 App opened without URL (normal launch)');
-      }
-    })
-    .catch((error) => {
-      console.error('❌ Error getting initial URL:', error);
-    });
-
-  return () => {
-    //console.log('🧹 Cleaning up URL listener');
-    if (global.removeEventListener) {
-      global.removeEventListener('unhandledrejection', handleUnhandledRejection);
-    }
-    subscription?.remove();
-  };
-}, [loadTasks, handleDeepLink]);
-
+  // Show main loading for data
   if (loading) {
     return (
       <View style={[styles.container, styles.center]}>
-        <ActivityIndicator size="large" color="#6366f1" />
-        <Text style={styles.loadingText}>Loading tasks...</Text>
+        <View style={styles.header}>
+          <Text style={styles.title}>Rishtodo 📝</Text>
+          <Text style={styles.subtitle}>Siri-Enabled Task Manager</Text>
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <ActivityIndicator size="large" color="#6366f1" />
+          <Text style={styles.loadingText}>Loading tasks...</Text>
+        </View>
       </View>
     );
   }
@@ -696,4 +791,6 @@ const styles = StyleSheet.create({
   },
 });
 
-AppRegistry.registerComponent('main', () => App);
+AppRegistry.registerComponent('rishtodo', () => App);
+//registerRootComponent(App);
+export default App;

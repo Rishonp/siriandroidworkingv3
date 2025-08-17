@@ -1,0 +1,15 @@
+{
+    "locale": "en",
+    "appActions": [
+        {
+            "intent": "actions.intent.CREATE_THING",
+            "name": "Add item",
+            "parameters": [
+                {
+                    "name": "thing.name",
+                    "value": "test item"
+                }
+            ]
+        }
+    ]
+}

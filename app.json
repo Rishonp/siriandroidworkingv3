@@ -28,7 +28,10 @@
             "CFBundleURLIconFile": ""
           }
         ],
-        "LSApplicationQueriesSchemes": ["rishtodo"]
+        "LSApplicationQueriesSchemes": ["rishtodo"],
+        "entitlements": {
+        "com.apple.developer.siri": true
+        }
       }
     },
     "android": {
@@ -36,9 +39,27 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
       },
-      "package": "com.rishonianp.rishtodo"
+      "package": "com.rishonianp.rishtodo",
+       "newArchEnabled": false,
+      "mainActivity": ".MainActivity",
+      "runtimeVersion": {
+        "policy": "sdkVersion"
+      }
     },
     "plugins": [
+        [
+        "expo-build-properties",
+        {
+          "android": {
+            "useJavaLanguage": true,
+           "useJavaMainActivity": true,
+            "useJavaMainApplication": true,
+            "kotlinVersion": null,
+            "newArchEnabled": false,
+            "useHeadlessJSServiceKt": false
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
